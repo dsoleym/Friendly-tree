@@ -1677,13 +1677,23 @@ const mic=document.createElement('button');mic.textContent='🎤';mic.setAttribu
 let want=null,group='',pending=[],rec=null,note='',noteT=0;const drawn=new Set(),seenType={},tint=new Map(),COLORS=['#ffffff','#c8f7c5','#ffe58a','#ffc9de','#dcccff','#ffd2a8'];
 const warn=x=>{note=x;noteT=Date.now()+4000};
 function post(extra){const a=me();if(!a?.talk)return;const m={id:a.n+Date.now(),g:a.talk,n:a.n,...extra};pending.push({m,until:Date.now()+8000});a.typing=0;S.msgs=trimMsgs([...(S.msgs||[]),m]);save()}
-const trimMsgs=list=>{let v=0;return list.slice(-30).reverse().filter(m=>!m.a||++v<=3).reverse()};
+const trimMsgs=list=>{let v=0,size=0;return list.slice(-30).reverse().filter(m=>!m.a||(++v<=3&&(size+=m.a.length)<=500000)).reverse()};
+const toURL=b=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result);f.onerror=no;f.readAsDataURL(b)});
+/* فشرده‌سازی برای گوشی‌هایی که فایل بزرگ ضبط می‌کنند */
+async function shrink(blob){const ac=new(window.AudioContext||window.webkitAudioContext)(),data=await blob.arrayBuffer(),buf=await new Promise((ok,no)=>ac.decodeAudioData(data,ok,no));ac.close();
+ const x=buf.getChannelData(0),step=buf.sampleRate/8000,n=Math.min(Math.floor(x.length/step),8000*15),v=new DataView(new ArrayBuffer(44+n)),text=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ text(0,'RIFF');v.setUint32(4,36+n,true);text(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,8000,true);v.setUint16(32,1,true);v.setUint16(34,8,true);text(36,'data');v.setUint32(40,n,true);
+ for(let i=0;i<n;i++){const a=Math.floor(i*step),b=Math.floor((i+1)*step);let sum=0;for(let j=a;j<b;j++)sum+=x[j];v.setUint8(44+i,128+Math.max(-1,Math.min(1,sum/(b-a||1)))*127)}
+ return new Blob([v.buffer],{type:'audio/wav'})}
 inp.oninput=()=>{const a=me();if(a?.talk&&Date.now()-(a.typing||0)>2000){a.typing=Date.now();save()}};
 mic.onclick=async()=>{if(rec){rec.stop();return}
  try{const st=await navigator.mediaDevices.getUserMedia({audio:true}),parts=[],mr=new MediaRecorder(st,{audioBitsPerSecond:16000});
   mr.ondataavailable=e=>parts.push(e.data);
-  mr.onstop=()=>{rec=null;mic.textContent='🎤';st.getTracks().forEach(x=>x.stop());const f=new FileReader();f.onload=()=>{if(f.result.length>90000)warn('ویس طولانی بود؛ کوتاه‌تر ضبط کن');else post({a:f.result})};f.readAsDataURL(new Blob(parts,{type:mr.mimeType}))};
-  rec=mr;mr.start();mic.textContent='⏹';setTimeout(()=>{if(mr.state==='recording')mr.stop()},8000)}
+  mr.onstop=async()=>{rec=null;mic.textContent='🎤';st.getTracks().forEach(x=>x.stop());
+   try{const blob=new Blob(parts,{type:(mr.mimeType||parts[0]?.type||'audio/webm').replace('video/','audio/')});
+    let url=await toURL(blob);if(url.length>200000)url=await toURL(await shrink(blob));post({a:url})}
+   catch(e){warn('ارسال ویس نشد؛ دوباره ضبط کن')}};
+  rec=mr;mr.start();mic.textContent='⏹';mr.t0=Date.now();setTimeout(()=>{if(mr.state==='recording')mr.stop()},15000)}
  catch(e){warn('میکروفون در دسترس نیست؛ اجازه‌ی آن را بده')}};
 tk.onclick=()=>{const a=me(),b=S.players.find(q=>q.n===want);tk.hidden=true;if(!a||!b)return;const id=b.talk||a.n+'+'+b.n+Date.now();a.talk=b.talk=id;save()};
 send.onclick=()=>{const a=me(),x=inp.value.trim();if(!x||!a?.talk)return;post({x});inp.value=''};
@@ -1740,7 +1750,7 @@ function frame(){requestAnimationFrame(frame);const t=now(),d=Math.min(.05,t-pre
    if(m.a&&m.a.startsWith('data:audio')){const au=document.createElement('audio');au.controls=true;au.src=m.a;e.append(au)}else e.append(m.x||'');
    log.append(e);log.scrollTop=1e6}
   const typing=others.filter(q=>{if(!q.typing){delete seenType[q.n];return false}let o=seenType[q.n];if(!o||o.v!==q.typing)o=seenType[q.n]={v:q.typing,at:Date.now()};return Date.now()-o.at<4000}).map(q=>q.n);
-  const line=rec?'در حال ضبط… برای ارسال ⏹ را بزن':Date.now()<noteT?note:typing.length?typing.join(' و ')+' در حال تایپ…':'';if(typ.textContent!==line)typ.textContent=line}}
+  const line=rec?'در حال ضبط '+Math.min(15,(Date.now()-rec.t0)/1000|0).toLocaleString('fa')+' از ۱۵ ثانیه؛ برای ارسال ⏹ را بزن':Date.now()<noteT?note:typing.length?typing.join(' و ')+' در حال تایپ…':'';if(typ.textContent!==line)typ.textContent=line}}
 window.WALK=W;frame();
 window.AV={build,DEF,n:[NOSE,MOUTH,EAR,HAIR,TOP,BOT,ACC,SET]};
 })();
